@@ -47,11 +47,18 @@ def nodes(x):
 def fg_pkg():
     o = adb("shell", "dumpsys", "window")
     m = re.search(r"mCurrentFocus=.*? ([\w.]+)/", o)
+    if m and m.group(1) == PKG: return PKG
+    o2 = adb("shell", "dumpsys", "activity", "activities")
+    m2 = re.search(r"(?:topResumedActivity|mResumedActivity)=.*? ([\w.]+)/", o2)
+    if m2: return m2.group(1)
     return m.group(1) if m else ""
 
 def launch():
     adb("shell", "monkey", "-p", PKG, "-c", "android.intent.category.LAUNCHER", "1")
-    time.sleep(6)
+    for _ in range(20):
+        time.sleep(3)
+        if fg_pkg() == PKG: break
+    time.sleep(3)
 
 seen, shots, log = {}, 0, []
 def snap(sig, path):
@@ -113,7 +120,17 @@ def explore(path, depth):
                 _, back = state()
                 if back != sig and not replay(path): return
 
-launch()
-explore([], 0)
+rounds, stale = 0, 0
+while time.time()-T0 < BUDGET and stale < 3:
+    before = shots; rounds += 1
+    adb("shell", "am", "force-stop", PKG); launch()
+    if fg_pkg() != PKG:
+        adb("shell", "input", "keyevent", "4"); time.sleep(2); launch()
+    try:
+        explore([], 0)
+    except Exception:
+        pass
+    stale = stale + 1 if shots == before else 0
+print(f"rounds={rounds}")
 json.dump(log, open(f"{OUT}/crawl-log.json", "w"), indent=1)
 print(f"screens={shots} seconds={round(time.time()-T0)}")

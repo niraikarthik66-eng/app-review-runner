@@ -8,6 +8,8 @@ on:
       budget:
         description: crawl seconds per app
         default: "2400"
+permissions:
+  contents: write
 jobs:
   device:
     runs-on: ubuntu-latest
@@ -59,9 +61,13 @@ jobs:
           tar -czf r.tgz out || true
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:REVIEW_KEY -in r.tgz -out results-${{ matrix.app }}.bin
           rm -rf out r.tgz apps
-      - uses: actions/upload-artifact@v4
+      - name: Store results
         if: always()
-        with:
-          name: results-${{ matrix.app }}
-          path: results-${{ matrix.app }}.bin
-          retention-days: 3
+        run: |
+          [ -f results-${{ matrix.app }}.bin ] || exit 0
+          git config user.name runner; git config user.email runner@users.noreply.github.com
+          B=results-${{ github.run_id }}-${{ matrix.app }}
+          mkdir /tmp/parts && split -b 90m results-${{ matrix.app }}.bin /tmp/parts/part-
+          git checkout -q --orphan "$B"; git rm -rfq --cached .; git clean -fdxq
+          cp /tmp/parts/part-* . && git add part-* && git commit -qm results && git push -q origin "$B"
+          echo "stored $(ls part-* | wc -l) parts"
