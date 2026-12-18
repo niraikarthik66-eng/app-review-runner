@@ -55,6 +55,7 @@ jobs:
         env:
           REVIEW_KEY: ${{ secrets.REVIEW_KEY }}
         run: |
+          [ -n "$REVIEW_KEY" ] || { echo no key; rm -rf out apps; exit 1; }
           tar -czf r.tgz out || true
           openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:REVIEW_KEY -in r.tgz -out results-${{ matrix.app }}.bin
           rm -rf out r.tgz apps
