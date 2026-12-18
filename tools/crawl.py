@@ -7,7 +7,7 @@ import subprocess, sys, time, os, re, hashlib, json, xml.etree.ElementTree as ET
 PKG, OUT, BUDGET = sys.argv[1], sys.argv[2], int(sys.argv[3])
 os.makedirs(OUT, exist_ok=True)
 T0 = time.time()
-SKIP = re.compile(r"(delete|erase|reset all|wipe|buy|purchase|subscribe|pay |continue with google|sign in|log ?in|rate us|rate the app|write a review|share|privacy policy|terms|contact|email|send feedback|restore purchase|uninstall|start free trial)", re.I)
+SKIP = re.compile(r"(delete|erase|reset|restart plan|wipe|buy|purchase|subscribe|pay |continue with google|sign in|log ?in|rate us|rate the app|write a review|share|privacy policy|terms|contact|email|send feedback|restore purchase|uninstall|start free trial)", re.I)
 SYS_DIALOG = re.compile(r"isn.t responding|has stopped|keeps stopping")
 
 def left(): return BUDGET - (time.time() - T0)

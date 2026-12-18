@@ -34,6 +34,9 @@ else
     adb exec-out uiautomator dump /dev/tty > "$OUT/$n-last.xml" 2>/dev/null
     adb exec-out screencap -p > "$OUT/$n-last.png" 2>/dev/null
   done
+  if [ "${BUDGET:-0}" -gt 0 ] 2>/dev/null; then
+    python3 tools/crawl.py "$PKG" "$OUT/screens" "$BUDGET"
+  fi
 fi
 touch /tmp/stoprec; sleep 3; adb shell pkill -INT screenrecord >/dev/null 2>&1; sleep 4; kill $REC 2>/dev/null
 for v in $(adb shell ls /sdcard/ | tr -d '\r' | grep -E '^v[0-9]+\.mp4$'); do adb pull "/sdcard/$v" "$OUT/video/" >/dev/null 2>&1; done
