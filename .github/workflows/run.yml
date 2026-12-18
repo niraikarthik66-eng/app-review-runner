@@ -1,0 +1,66 @@
+name: run
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: crawl or flows
+        default: crawl
+      budget:
+        description: crawl seconds per app
+        default: "2400"
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [A, B]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Unpack inputs
+        env:
+          REVIEW_KEY: ${{ secrets.REVIEW_KEY }}
+        run: |
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:REVIEW_KEY -in inputs.bin -out inputs.tgz
+          mkdir -p apps && tar -xzf inputs.tgz -C apps && rm inputs.tgz
+      - name: Install Maestro
+        if: inputs.mode == 'flows'
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash >/dev/null
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Drive the app
+        uses: reactivecircus/android-emulator-runner@v2
+        env:
+          BUDGET: ${{ inputs.budget }}
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          heap-size: 576M
+          disable-animations: false
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/run.sh ${{ inputs.mode }} ${{ matrix.app }}
+      - name: Seal results
+        if: always()
+        env:
+          REVIEW_KEY: ${{ secrets.REVIEW_KEY }}
+        run: |
+          tar -czf r.tgz out || true
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:REVIEW_KEY -in r.tgz -out results-${{ matrix.app }}.bin
+          rm -rf out r.tgz apps
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: results-${{ matrix.app }}
+          path: results-${{ matrix.app }}.bin
+          retention-days: 3
