@@ -33,6 +33,7 @@ jobs:
         run: |
           openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:REVIEW_KEY -in inputs.bin -out inputs.tgz
           mkdir -p apps && tar -xzf inputs.tgz -C apps && rm inputs.tgz
+          if [ -f flows.bin ]; then openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:REVIEW_KEY -in flows.bin | tar -xz; fi
       - name: Install Maestro
         if: inputs.mode == 'flows'
         run: |

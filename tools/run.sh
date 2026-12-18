@@ -3,6 +3,7 @@
 set -u
 MODE=$1; APP=$2; OUT=$PWD/out/$APP; mkdir -p "$OUT/video"
 adb wait-for-device
+[ "$MODE" = flows ] && { adb root >/dev/null 2>&1; sleep 4; adb wait-for-device; }
 if [ -d "apps/$APP" ]; then
   adb install-multiple -r -g apps/$APP/*.apk >/dev/null 2>&1 \
     || adb install-multiple -r -g $(ls apps/$APP/*.apk | grep -v arm64) >/dev/null 2>&1 \
@@ -20,10 +21,16 @@ if [ "$MODE" = crawl ]; then
   python3 tools/crawl.py "$PKG" "$OUT/screens" "${BUDGET:-2400}"
 else
   export MAESTRO_CLI_NO_ANALYTICS=1
+  ROOT=$PWD
+  adb shell settings put global auto_time 0 >/dev/null 2>&1
   for f in flows/$APP/*.yaml; do
     [ -f "$f" ] || continue
     n=$(basename "$f" .yaml)
-    timeout 1500 maestro test --format junit --output "$OUT/$n.xml" --test-output-dir "$OUT/maestro-$n" "$f" >"$OUT/$n.log" 2>&1 && echo "$n pass" || echo "$n fail"
+    case "$n" in *nextday*)
+      adb shell "date $(date -u -d '+1 day' +%m%d%H%M%Y.%S)" >/dev/null 2>&1
+      echo "clock moved: $(adb shell date +%F | tr -d '\r')";;
+    esac
+    ( cd "$OUT" && timeout 1800 maestro test --format junit --output "$OUT/$n.xml" --test-output-dir "$OUT/maestro-$n" "$ROOT/$f" >"$OUT/$n.log" 2>&1 ) && echo "$n pass" || echo "$n fail"
     adb exec-out uiautomator dump /dev/tty > "$OUT/$n-last.xml" 2>/dev/null
     adb exec-out screencap -p > "$OUT/$n-last.png" 2>/dev/null
   done
