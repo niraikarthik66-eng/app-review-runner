@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        app: [A]
+        app: [A, B]
     steps:
       - uses: actions/checkout@v4
       - name: Free disk
