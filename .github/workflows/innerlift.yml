@@ -1,0 +1,64 @@
+# InnerLift Maestro run. Lives only on the innerlift-maestro branch and runs
+# on a push to it; it shares nothing with the other workflows here.
+name: innerlift-maestro
+on:
+  push:
+    branches: [innerlift-maestro]
+permissions:
+  contents: write
+jobs:
+  flows:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+      - name: Free disk
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Unpack inputs
+        env:
+          REVIEW_KEY: ${{ secrets.REVIEW_KEY }}
+        run: |
+          [ -n "$REVIEW_KEY" ] || { echo "no key"; exit 1; }
+          mkdir -p apps
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:REVIEW_KEY -in il_inputs.bin | tar -xz -C apps
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:REVIEW_KEY -in il_flows.bin | tar -xz
+      - name: Install Maestro
+        run: |
+          curl -fsSL "https://get.maestro.mobile.dev" | bash >/dev/null
+          echo "$HOME/.maestro/bin" >> "$GITHUB_PATH"
+      - name: Run the flows
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          ram-size: 4096M
+          heap-size: 576M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/il_run.sh
+      - name: Seal results
+        if: always()
+        env:
+          REVIEW_KEY: ${{ secrets.REVIEW_KEY }}
+        run: |
+          [ -n "$REVIEW_KEY" ] || { rm -rf out apps; exit 1; }
+          tar -czf r.tgz out || true
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:REVIEW_KEY -in r.tgz -out il_results.bin
+          rm -rf out r.tgz apps flows
+      - name: Store results
+        if: always()
+        run: |
+          [ -f il_results.bin ] || exit 0
+          git config user.name runner; git config user.email runner@users.noreply.github.com
+          B=innerlift-results-${{ github.run_id }}
+          mkdir /tmp/parts && split -b 90m il_results.bin /tmp/parts/part-
+          git checkout -q --orphan "$B"; git rm -rfq --cached .; git clean -fdxq
+          cp /tmp/parts/part-* . && git add part-* && git commit -qm results && git push -q origin "$B"
+          echo "stored in $B"
