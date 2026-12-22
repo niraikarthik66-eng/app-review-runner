@@ -195,4 +195,5 @@ for line in open(PLAN):
     try: run(line); ok += 1
     except Exception as ex: log(f"  [step error {type(ex).__name__}: {ex}]")
 open(f"{OUT}/logcat-errors.txt", "w").write("\n".join(l for l in adb("logcat", "-d", "*:E", timeout=90).splitlines() if PKG in l or "AndroidRuntime" in l)[-200000:])
+open(f"{OUT}/logcat-full.txt", "w").write(adb("logcat", "-d", timeout=120)[-1500000:])
 print(f"steps={ok} shots={n} seconds={round(time.time()-T0)}")
