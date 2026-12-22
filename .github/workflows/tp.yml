@@ -1,0 +1,75 @@
+name: tp
+on:
+  workflow_dispatch:
+    inputs:
+      apps:
+        description: JSON list of app letters, or probe
+        default: '["probe"]'
+permissions:
+  contents: write
+jobs:
+  device:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        app: ${{ fromJSON(inputs.apps) }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check the key
+        env:
+          KEY: ${{ secrets.TP_REVIEW_KEY }}
+        run: |
+          [ -n "$KEY" ] || { echo "no key"; exit 1; }
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEY -in tp/check.bin | grep -qx ok || { echo "wrong key"; exit 1; }
+          echo "key ok"
+      - name: Free disk
+        if: matrix.app != 'probe'
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup /opt/hostedtoolcache/CodeQL /usr/local/lib/android/sdk/ndk || true
+      - name: Unpack inputs
+        if: matrix.app != 'probe'
+        env:
+          KEY: ${{ secrets.TP_REVIEW_KEY }}
+        run: |
+          git fetch -q --depth 1 origin tp-apps
+          mkdir -p apps /tmp/in
+          git show FETCH_HEAD: | grep "^app-${{ matrix.app }}\." | sort | while read f; do git show "FETCH_HEAD:$f" >> /tmp/in/app.bin; done
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEY -in /tmp/in/app.bin | tar -xz -C apps
+          openssl enc -d -aes-256-cbc -pbkdf2 -iter 200000 -pass env:KEY -in tp/plan.bin | tar -xz
+          rm -rf /tmp/in
+      - name: Enable KVM
+        if: matrix.app != 'probe'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules >/dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Drive the app
+        if: matrix.app != 'probe'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 30
+          target: google_apis
+          arch: x86_64
+          profile: pixel_5
+          ram-size: 4096M
+          heap-size: 576M
+          disk-size: 4096M
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back emulated -camera-front emulated
+          script: bash tools/tp_run.sh ${{ matrix.app }}
+      - name: Seal and store results
+        if: always() && matrix.app != 'probe'
+        env:
+          KEY: ${{ secrets.TP_REVIEW_KEY }}
+        run: |
+          [ -d out ] || exit 0
+          tar -czf /tmp/r.tgz out
+          openssl enc -aes-256-cbc -pbkdf2 -iter 200000 -salt -pass env:KEY -in /tmp/r.tgz -out /tmp/r.bin
+          rm -rf out apps plan files /tmp/r.tgz
+          git config user.name runner; git config user.email runner@users.noreply.github.com
+          B=results-tp-${{ github.run_id }}-${{ matrix.app }}
+          git checkout -q --orphan "$B"; git rm -rfq --cached .; git clean -fdxq
+          split -b 45m /tmp/r.bin part-
+          git add part-* && git commit -qm results && git push -q origin "$B"
+          echo "stored $(ls part-* | wc -l) parts"
